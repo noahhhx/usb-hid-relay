@@ -34,7 +34,7 @@ This project is an attempt to fix this.
 ## Building
 Build USB Host native:
 ```shell
-gcc -o usb_host usb_host.c window_monitor.c # for linux machine
+gcc -o usb_host usb_host.c window_monitor.c -lpthread # for linux machine
 ```
 
 Install ARM cross-compiler:
@@ -65,7 +65,7 @@ sudo nano /boot/firmware/config.txt
 and add dtoverlay if it's not under [all]
 ```
 [all]
-dtoverlay=dwc2
+dtoverlay=dwc2,dr_mode=device
 ```
 
 Reboot
@@ -199,6 +199,36 @@ sudo systemctl enable pi_usb.service
 sudo systemctl start pi_usb.service
 ```
 
+Create systemd service to auto-start the USB client:
+```shell
+sudo nano /etc/systemd/system/usb_client.service
+```
+with the following contents:
+```text
+[Unit]
+Description=USB HID Relay Client
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/home/noah/usb_client
+Restart=always
+RestartSec=1
+User=root
+
+[Install]
+WantedBy=multi-user.target
+```
+
+and to start the service:
+```shell
+sudo systemctl daemon-reload
+sudo systemctl enable usb_client.service
+sudo systemctl start usb_client.service
+```
+
+**Note:** Both `pi_usb.service` (sets up the USB gadget) and `usb_client.service` (runs the client) must be enabled to run on boot.
+
 ---
 
 Check it worked:
@@ -226,27 +256,31 @@ and run using:
 ```shell
 sudo ./usb_client
 ```
-We should see two log lines for opening the HID device and listening to port 5555.
+We should see log lines for opening the HID device and listening on port 5555. It also broadcasts a discovery reply on port 5556.
 
---- 
+---
 
 ### Linux
 
-Find mouse:
-```shell
-cat /proc/bus/input/devices
-```
-You are looking for the event number of your mouse.
+The host can run in two modes:
 
-Then run:
+#### Auto-discovery (recommended)
+```shell
+sudo -E ./usb_host
+```
+- Automatically finds the Pi via UDP broadcast on port 5556
+- Automatically detects all mouse devices under /dev/input
+- Requires `HYPRLAND_INSTANCE_SIGNATURE` env var for window monitoring
+
+#### Manual configuration
 ```shell
 sudo -E ./usb_host -d /dev/input/event5 -i 192.168.0.102 -w stream.Moonlight -s 1.677
 ```
 `sudo -E` or `sudo HYPRLAND_INSTANCE_SIGNATURE=$HYPRLAND_INSTANCE_SIGNATURE` so we can use hyprctl. \
-`event5` = mouse event number \
-`192.168.0.102` = IP of Pi \
-`stream.Moonlight` = Class of window (I only want to send mouse events when Moonlight is active) \
-`1.677` = Sensitivity scaling`
+`-d /dev/input/event5` = mouse device path (optional, auto-detects if omitted - use `cat /proc/bus/input/devices` to find devices) \
+`-i 192.168.0.102` = IP of Pi (optional, auto-discovers if omitted) \
+`-w stream.Moonlight` = Class of window (optional, only send mouse events when this window is active) \
+`-s 1.677` = Sensitivity scaling (optional, defaults to 1.0)
 
 ## Windows Alternative
 
